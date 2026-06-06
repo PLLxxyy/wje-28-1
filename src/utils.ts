@@ -9,6 +9,8 @@ import {
   EnvSnapshot,
   DiffResult,
   CategoryConfig,
+  EnvGroup,
+  GroupConfig,
 } from "./types";
 
 const CATEGORY_CONFIGS: Record<EnvCategory, CategoryConfig> = {
@@ -74,7 +76,7 @@ const CATEGORY_CONFIGS: Record<EnvCategory, CategoryConfig> = {
       /^ANT/i,
       /^CMAKE/i,
       /^GCC/i,
-      /^G++/i,
+      /^G\+\+/i,
       /^CLANG/i,
       /^LLVM/i,
       /^VSCODE/i,
@@ -418,4 +420,181 @@ export function copyToClipboard(text: string): boolean {
 export function getDefaultSnapshotPath(): string {
   const homeDir = os.homedir();
   return path.join(homeDir, ".wje-28", "snapshots", "env-snapshot.json");
+}
+
+export function getGroupConfigPath(): string {
+  const homeDir = os.homedir();
+  return path.join(homeDir, ".wje-28", "groups.json");
+}
+
+const DEFAULT_GROUP_CONFIG: GroupConfig = {
+  version: "1.0",
+  groups: {},
+};
+
+export function loadGroupConfig(): GroupConfig {
+  const configPath = getGroupConfigPath();
+  if (!fs.existsSync(configPath)) {
+    return DEFAULT_GROUP_CONFIG;
+  }
+  try {
+    const content = fs.readFileSync(configPath, "utf-8");
+    return JSON.parse(content) as GroupConfig;
+  } catch {
+    return DEFAULT_GROUP_CONFIG;
+  }
+}
+
+export function saveGroupConfig(config: GroupConfig): void {
+  const configPath = getGroupConfigPath();
+  const dir = path.dirname(configPath);
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
+  }
+  fs.writeFileSync(configPath, JSON.stringify(config, null, 2));
+}
+
+export function createGroup(
+  name: string,
+  variables: string[] = [],
+  description?: string
+): EnvGroup {
+  const config = loadGroupConfig();
+  if (config.groups[name]) {
+    throw new Error(`Group "${name}" already exists`);
+  }
+  const now = new Date().toISOString();
+  const group: EnvGroup = {
+    name,
+    description,
+    variables: [...new Set(variables)],
+    createdAt: now,
+    updatedAt: now,
+  };
+  config.groups[name] = group;
+  saveGroupConfig(config);
+  return group;
+}
+
+export function deleteGroup(name: string): void {
+  const config = loadGroupConfig();
+  if (!config.groups[name]) {
+    throw new Error(`Group "${name}" does not exist`);
+  }
+  delete config.groups[name];
+  saveGroupConfig(config);
+}
+
+export function renameGroup(oldName: string, newName: string): EnvGroup {
+  const config = loadGroupConfig();
+  if (!config.groups[oldName]) {
+    throw new Error(`Group "${oldName}" does not exist`);
+  }
+  if (config.groups[newName]) {
+    throw new Error(`Group "${newName}" already exists`);
+  }
+  const group = {
+    ...config.groups[oldName],
+    name: newName,
+    updatedAt: new Date().toISOString(),
+  };
+  config.groups[newName] = group;
+  delete config.groups[oldName];
+  saveGroupConfig(config);
+  return group;
+}
+
+export function updateGroupDescription(name: string, description: string): EnvGroup {
+  const config = loadGroupConfig();
+  if (!config.groups[name]) {
+    throw new Error(`Group "${name}" does not exist`);
+  }
+  config.groups[name].description = description;
+  config.groups[name].updatedAt = new Date().toISOString();
+  saveGroupConfig(config);
+  return config.groups[name];
+}
+
+export function addVariablesToGroup(name: string, variables: string[]): EnvGroup {
+  const config = loadGroupConfig();
+  if (!config.groups[name]) {
+    throw new Error(`Group "${name}" does not exist`);
+  }
+  const existing = config.groups[name].variables;
+  const merged = [...new Set([...existing, ...variables])];
+  config.groups[name].variables = merged;
+  config.groups[name].updatedAt = new Date().toISOString();
+  saveGroupConfig(config);
+  return config.groups[name];
+}
+
+export function removeVariablesFromGroup(name: string, variables: string[]): EnvGroup {
+  const config = loadGroupConfig();
+  if (!config.groups[name]) {
+    throw new Error(`Group "${name}" does not exist`);
+  }
+  const toRemove = new Set(variables);
+  config.groups[name].variables = config.groups[name].variables.filter(
+    (v) => !toRemove.has(v)
+  );
+  config.groups[name].updatedAt = new Date().toISOString();
+  saveGroupConfig(config);
+  return config.groups[name];
+}
+
+export function getGroup(name: string): EnvGroup | undefined {
+  const config = loadGroupConfig();
+  return config.groups[name];
+}
+
+export function getAllGroups(): EnvGroup[] {
+  const config = loadGroupConfig();
+  return Object.values(config.groups).sort((a, b) =>
+    a.name.localeCompare(b.name)
+  );
+}
+
+export function getGroupVariables(name: string): EnvVariable[] {
+  const group = getGroup(name);
+  if (!group) {
+    throw new Error(`Group "${name}" does not exist`);
+  }
+  const allVars = getAllEnvVariables();
+  const varMap = new Map(allVars.map((v) => [v.key.toUpperCase(), v]));
+  return group.variables
+    .map((key) => varMap.get(key.toUpperCase()))
+    .filter((v): v is EnvVariable => v !== undefined);
+}
+
+export function getGroupExportFormat(name: string, format: "json" | "env" | "shell" = "json"): string {
+  const variables = getGroupVariables(name);
+  const varObj: Record<string, string> = {};
+  for (const v of variables) {
+    varObj[v.key] = v.value;
+  }
+
+  if (format === "json") {
+    return JSON.stringify(varObj, null, 2);
+  } else if (format === "env") {
+    return variables
+      .map((v) => `${v.key}="${v.value.replace(/"/g, '\\"')}"`)
+      .join("\n");
+  } else {
+    return variables
+      .map((v) => `export ${v.key}="${v.value.replace(/"/g, '\\"')}"`)
+      .join("\n");
+  }
+}
+
+export function saveGroupExport(
+  name: string,
+  filePath: string,
+  format: "json" | "env" | "shell" = "json"
+): void {
+  const content = getGroupExportFormat(name, format);
+  const dir = path.dirname(filePath);
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
+  }
+  fs.writeFileSync(filePath, content);
 }

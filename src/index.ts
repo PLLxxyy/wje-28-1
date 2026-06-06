@@ -9,6 +9,17 @@ import {
   compareWithSnapshot,
   copyToClipboard,
   getDefaultSnapshotPath,
+  getAllGroups,
+  getGroupVariables,
+  createGroup as createGroupUtil,
+  deleteGroup as deleteGroupUtil,
+  renameGroup as renameGroupUtil,
+  updateGroupDescription as updateGroupDescriptionUtil,
+  addVariablesToGroup as addVariablesToGroupUtil,
+  removeVariablesFromGroup as removeVariablesFromGroupUtil,
+  saveGroupExport,
+  getGroupConfigPath,
+  getGroup,
 } from "./utils";
 import { EnvVariable, EnvCategory } from "./types";
 
@@ -246,4 +257,179 @@ export function showVariable(key: string, options: { mask?: boolean } = {}): voi
   const statusColor = validation.valid ? chalk.green : chalk.red;
   console.log(`  Validation: ${statusIcon} ${statusColor(validation.message)}`);
   console.log();
+}
+
+function printGroupHeader(name: string, count: number, description?: string): void {
+  console.log();
+  console.log(chalk.bold.magenta(`▸ ${name} (${count} variables)`));
+  if (description) {
+    console.log(chalk.gray(`  ${description}`));
+  }
+  console.log(chalk.magenta("─".repeat(50)));
+}
+
+export function listGroups(): void {
+  const groups = getAllGroups();
+
+  printHeader(`Groups (${groups.length} total)`);
+  console.log(`  Config file: ${chalk.cyan(getGroupConfigPath())}`);
+
+  if (groups.length === 0) {
+    console.log();
+    console.log(chalk.gray("  No groups created yet. Use 'group create' to add one."));
+    console.log();
+    return;
+  }
+
+  for (const group of groups) {
+    printGroupHeader(group.name, group.variables.length, group.description);
+    console.log(`  Created: ${chalk.gray(group.createdAt)}`);
+    console.log(`  Updated: ${chalk.gray(group.updatedAt)}`);
+    console.log(`  Variables: ${chalk.white(group.variables.join(", "))}`);
+  }
+  console.log();
+}
+
+export function showGroup(name: string, options: { mask?: boolean; validate?: boolean } = {}): void {
+  const group = getGroup(name);
+  if (!group) {
+    console.error(chalk.red(`Error: Group "${name}" does not exist`));
+    process.exit(1);
+  }
+
+  const variables = getGroupVariables(name);
+  const missingVars = group.variables.filter(
+    (key) => !variables.some((v) => v.key.toUpperCase() === key.toUpperCase())
+  );
+
+  printHeader(`Group: ${group.name}`);
+  if (group.description) {
+    console.log(`  ${chalk.gray(group.description)}`);
+  }
+  console.log(`  ${chalk.green(variables.length)} present, ${chalk.red(missingVars.length)} missing`);
+
+  if (variables.length > 0) {
+    printGroupHeader("Variables", variables.length);
+    for (const variable of variables) {
+      printVariable(variable, {
+        mask: options.mask,
+        showValidation: options.validate,
+        maxValueLength: 100,
+      });
+    }
+  }
+
+  if (missingVars.length > 0) {
+    console.log();
+    console.log(chalk.red.bold(`▸ Missing (${missingVars.length})`));
+    console.log(chalk.red("─".repeat(50)));
+    for (const key of missingVars) {
+      console.log(`  ${chalk.red("○")} ${chalk.bold(key)} ${chalk.gray("(not set in current environment)")}`);
+    }
+  }
+
+  console.log();
+}
+
+export function createGroup(name: string, variables: string[] = [], description?: string): void {
+  try {
+    const group = createGroupUtil(name, variables, description);
+    printHeader("Group Created");
+    console.log(`  ${chalk.green("✓")} Created group "${chalk.bold(group.name)}"`);
+    console.log(`  Variables: ${chalk.white(group.variables.join(", ") || "(empty)")}`);
+    console.log();
+  } catch (error: any) {
+    console.error(chalk.red(`Error: ${error.message}`));
+    process.exit(1);
+  }
+}
+
+export function deleteGroup(name: string): void {
+  try {
+    deleteGroupUtil(name);
+    printHeader("Group Deleted");
+    console.log(`  ${chalk.green("✓")} Deleted group "${chalk.bold(name)}"`);
+    console.log();
+  } catch (error: any) {
+    console.error(chalk.red(`Error: ${error.message}`));
+    process.exit(1);
+  }
+}
+
+export function renameGroup(oldName: string, newName: string): void {
+  try {
+    const group = renameGroupUtil(oldName, newName);
+    printHeader("Group Renamed");
+    console.log(`  ${chalk.green("✓")} Renamed "${chalk.bold(oldName)}" to "${chalk.bold(group.name)}"`);
+    console.log();
+  } catch (error: any) {
+    console.error(chalk.red(`Error: ${error.message}`));
+    process.exit(1);
+  }
+}
+
+export function updateGroupDesc(name: string, description: string): void {
+  try {
+    const group = updateGroupDescriptionUtil(name, description);
+    printHeader("Group Updated");
+    console.log(`  ${chalk.green("✓")} Updated description for "${chalk.bold(group.name)}"`);
+    console.log(`  ${chalk.gray(group.description)}`);
+    console.log();
+  } catch (error: any) {
+    console.error(chalk.red(`Error: ${error.message}`));
+    process.exit(1);
+  }
+}
+
+export function addToGroup(name: string, variables: string[]): void {
+  try {
+    const group = addVariablesToGroupUtil(name, variables);
+    printHeader("Variables Added");
+    console.log(`  ${chalk.green("✓")} Added ${variables.length} variable(s) to "${chalk.bold(group.name)}"`);
+    console.log(`  Total variables: ${group.variables.length}`);
+    console.log();
+  } catch (error: any) {
+    console.error(chalk.red(`Error: ${error.message}`));
+    process.exit(1);
+  }
+}
+
+export function removeFromGroup(name: string, variables: string[]): void {
+  try {
+    const group = removeVariablesFromGroupUtil(name, variables);
+    printHeader("Variables Removed");
+    console.log(`  ${chalk.green("✓")} Removed ${variables.length} variable(s) from "${chalk.bold(group.name)}"`);
+    console.log(`  Remaining variables: ${group.variables.length}`);
+    console.log();
+  } catch (error: any) {
+    console.error(chalk.red(`Error: ${error.message}`));
+    process.exit(1);
+  }
+}
+
+export function exportGroup(
+  name: string,
+  filePath?: string,
+  format: "json" | "env" | "shell" = "json"
+): void {
+  try {
+    const group = getGroup(name);
+    if (!group) {
+      console.error(chalk.red(`Error: Group "${name}" does not exist`));
+      process.exit(1);
+    }
+
+    const targetPath = filePath || `${name}-export.${format === "json" ? "json" : format === "env" ? "env" : "sh"}`;
+    saveGroupExport(name, targetPath, format);
+
+    const variables = getGroupVariables(name);
+    printHeader("Group Exported");
+    console.log(`  ${chalk.green("✓")} Exported ${variables.length} variables from "${chalk.bold(name)}"`);
+    console.log(`  Format: ${chalk.cyan(format)}`);
+    console.log(`  File: ${chalk.cyan(targetPath)}`);
+    console.log();
+  } catch (error: any) {
+    console.error(chalk.red(`Error: ${error.message}`));
+    process.exit(1);
+  }
 }

@@ -35,3 +35,16 @@ export interface CategoryConfig {
   color: string;
   patterns: RegExp[];
 }
+
+export interface EnvGroup {
+  name: string;
+  description?: string;
+  variables: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GroupConfig {
+  version: string;
+  groups: Record<string, EnvGroup>;
+}
