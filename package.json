@@ -9,7 +9,8 @@
   "scripts": {
     "build": "tsc",
     "dev": "ts-node bin/cli.ts",
-    "start": "node bin/cli.js"
+    "start": "node bin/cli.js",
+    "test": "ts-node test/run.ts"
   },
   "keywords": ["env", "environment", "cli", "inspection"],
   "author": "",

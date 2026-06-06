@@ -423,11 +423,14 @@ export function getDefaultSnapshotPath(): string {
 }
 
 export function getGroupConfigPath(): string {
+  if (process.env.WJE28_GROUP_CONFIG_PATH) {
+    return process.env.WJE28_GROUP_CONFIG_PATH;
+  }
   const homeDir = os.homedir();
   return path.join(homeDir, ".wje-28", "groups.json");
 }
 
-const DEFAULT_GROUP_CONFIG: GroupConfig = {
+export const DEFAULT_GROUP_CONFIG: GroupConfig = {
   version: "1.0",
   groups: {},
 };
@@ -435,13 +438,13 @@ const DEFAULT_GROUP_CONFIG: GroupConfig = {
 export function loadGroupConfig(): GroupConfig {
   const configPath = getGroupConfigPath();
   if (!fs.existsSync(configPath)) {
-    return DEFAULT_GROUP_CONFIG;
+    return JSON.parse(JSON.stringify(DEFAULT_GROUP_CONFIG));
   }
   try {
     const content = fs.readFileSync(configPath, "utf-8");
     return JSON.parse(content) as GroupConfig;
   } catch {
-    return DEFAULT_GROUP_CONFIG;
+    return JSON.parse(JSON.stringify(DEFAULT_GROUP_CONFIG));
   }
 }
 
